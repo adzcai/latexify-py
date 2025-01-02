@@ -7,6 +7,7 @@ import contextlib
 from abc import ABCMeta, abstractmethod
 from typing import TYPE_CHECKING
 
+from latexify.analyzers import analyze_range
 from latexify.codegen.plugin import _ArgumentsPlugin
 from latexify.exceptions import LatexifyNotSupportedError
 
@@ -22,10 +23,7 @@ class _AlgorithmCodegenBase(_ArgumentsPlugin, metaclass=ABCMeta):
     and generate LaTeX `algpseudocode` code for the algorithm.
 
     If `ipython` is enabled,
-    doesn't use the `algorithmic` environment.
-
-    This codegen works for Module with single FunctionDef node to generate a single
-    LaTeX expression of the given algorithm.
+    doesn't use the `algorithmic` environment from the `algpseudocode` package.
     """
 
     _indent_level: int = 0
@@ -37,7 +35,9 @@ class _AlgorithmCodegenBase(_ArgumentsPlugin, metaclass=ABCMeta):
 
     def visit_Assign(self, node: ast.Assign) -> str:
         """Visit an Assign node."""
-        return self._statement(self.visit_and_join([*node.targets, node.value], r" \gets "))
+        return self._statement(
+            self.visit_and_join([*node.targets, node.value], r" \gets ")
+        )
 
     def visit_Expr(self, node: ast.Expr) -> str:
         """Visit an Expr node."""
@@ -46,7 +46,16 @@ class _AlgorithmCodegenBase(_ArgumentsPlugin, metaclass=ABCMeta):
     def visit_For(self, node: ast.For) -> str:
         """Visit a For node."""
         if len(node.orelse) != 0:
-            raise LatexifyNotSupportedError("For statement with the else clause is not supported")
+            raise LatexifyNotSupportedError(
+                "For statement with the else clause is not supported"
+            )
+
+        # if (
+        #     isinstance(node.iter, ast.Call)
+        #     and isinstance(func := node.iter.func, ast.Name)
+        #     and func.id == "range"
+        # ):
+        #     range_info = analyze_range(node.iter)
 
         target_latex, iter_latex = self.visit(node.target), self.visit(node.iter)
         block = IndentedBlock(self)
@@ -143,7 +152,9 @@ class _AlgorithmCodegenBase(_ArgumentsPlugin, metaclass=ABCMeta):
     def visit_While(self, node: ast.While) -> str:
         """Visit a While node."""
         if node.orelse:
-            raise LatexifyNotSupportedError("While statement with the else clause is not supported")
+            raise LatexifyNotSupportedError(
+                "While statement with the else clause is not supported"
+            )
         block = IndentedBlock(self)
         block.add(self._begin_while(self.visit(node.test)))
         with self._increment_level():
@@ -231,7 +242,11 @@ class AlgorithmicCodegen(_AlgorithmCodegenBase):
         return r"\EndWhile"
 
     def _return(self, value_latex):
-        return r"\State \Return " + f"${value_latex}$" if value_latex is not None else r"\State \Return"
+        return (
+            r"\State \Return " + f"${value_latex}$"
+            if value_latex is not None
+            else r"\State \Return"
+        )
 
     def add_indent(self, line):
         return self._indent_level * self.SPACES_PER_INDENT * " " + line
@@ -245,7 +260,13 @@ class IPythonLatexifier(_AlgorithmCodegenBase):
         return self.add_indent(line)
 
     def _begin_for(self, target_latex: str, iter_latex: str):
-        return r"\mathbf{for} \ " + target_latex + r" \in " + iter_latex + r" \ \mathbf{do}"
+        return (
+            r"\mathbf{for} \ "
+            + target_latex
+            + r" \in "
+            + iter_latex
+            + r" \ \mathbf{do}"
+        )
 
     def _end_for(self):
         return r"\mathbf{end \ for}"
@@ -277,10 +298,18 @@ class IPythonLatexifier(_AlgorithmCodegenBase):
         return r"\mathbf{end \ while}"
 
     def _return(self, value_latex: str | None):
-        return r"\mathbf{return} \ " + value_latex if value_latex is not None else r"\mathbf{return}"
+        return (
+            r"\mathbf{return} \ " + value_latex
+            if value_latex is not None
+            else r"\mathbf{return}"
+        )
 
     def add_indent(self, line):
-        return rf"\hspace{{{self._indent_level * self.EM_PER_INDENT}em}} {line}" if self._indent_level > 0 else line
+        return (
+            rf"\hspace{{{self._indent_level * self.EM_PER_INDENT}em}} {line}"
+            if self._indent_level > 0
+            else line
+        )
 
 
 class IndentedBlock:
@@ -293,7 +322,11 @@ class IndentedBlock:
 
     def add(self, item: str | ast.AST | Iterable[str | ast.AST]) -> None:
         if isinstance(item, (ast.AST, str)):
-            latex = self._visitor.add_indent(item) if isinstance(item, str) else self._visitor.visit(item)
+            latex = (
+                self._visitor.add_indent(item)
+                if isinstance(item, str)
+                else self._visitor.visit(item)
+            )
             self._items.append(latex)
         else:
             for sub_item in item:

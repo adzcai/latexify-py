@@ -4,38 +4,35 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import Any
+from typing import Any, Literal
 
-from latexify.ast_utils import extract_function_name_or_none
+from latexify.analyzers import extract_function_name_or_none
 from latexify.codegen import expression_rules
 from latexify.codegen.plugin import Plugin
 from latexify.exceptions import LatexifyNotSupportedError
 
 
-class ExpressionVisitor(Plugin):
-    """Translates single expressions to LaTeX.
+SubscriptType = Literal["subscript", "call"]
 
-    This converter applies following rules:
-        - `foo` --> `\\foo`, if `use_math_symbols == True` and the given identifier
-        matches a supported math symbol name.
-        - `x` --> `x`, if the given identifier is exactly 1 character (except `_`)
-        - `foo_bar` --> `\\mathrm{foo\\_bar}`, otherwise.
+class ExpressionVisitor(Plugin):
+    """Translates mathematical expressions to LaTeX.
 
     Args:
-        use_set_symbols: Whether to use set symbols for comparison operators.
+        use_set_symbols (bool): Whether to use set symbols for comparison operators.
     """
 
     _bin_op_rules: dict[type[ast.operator], expression_rules.BinOpRule]
     _compare_ops: dict[type[ast.cmpop], str]
+    _subscript_type: SubscriptType
 
     def __init__(
         self,
-        *,
-        use_set_symbols: bool | None = None,
+        use_set_symbols: bool = False,
+        subscript_type: SubscriptType = "subscript",
     ) -> None:
-        use_set_symbols = False if use_set_symbols is None else use_set_symbols
         self._bin_op_rules = expression_rules.SET_BIN_OP_RULES if use_set_symbols else expression_rules.BIN_OP_RULES
         self._compare_ops = expression_rules.SET_COMPARE_OPS if use_set_symbols else expression_rules.COMPARE_OPS
+        self._subscript_type = subscript_type
 
     def visit_Tuple(self, node: ast.Tuple) -> str:
         return r"\mathopen{}\left( " + self.visit_and_join(node.elts) + r" \mathclose{}\right)"
@@ -356,17 +353,31 @@ class ExpressionVisitor(Plugin):
             value = self.visit(node.value)
             indices = []
 
-        indices.append(self.visit(node.slice))
+        if isinstance(node.slice, ast.Tuple):
+            indices.extend(self.visit(x) for x in node.slice.elts)
+        else:
+            indices.append(self.visit(node.slice))
         return value, indices
 
     def visit_Subscript(self, node: ast.Subscript) -> str:
         """Visit a Subscript node (e.g. x[i][j])."""
         value, indices = self._convert_nested_subscripts(node)
-
-        # TODO(odashi): "[i][j][...]" may be a possible representation as well as "i, j. ..."
         indices_str = ", ".join(indices)
 
+        # TODO(odashi): "[i][j][...]" may be a possible representation as well as "i, j. ..."
+        if self._subscript_type == "call":
+            return f"{value}({indices_str})"
+
         return f"{value}_{{{indices_str}}}"
+    
+    def visit_Slice(self, node: ast.Slice) -> str:
+        """Join the slice piecewise."""
+        lower = self.visit(node.lower) if node.lower is not None else ""
+        upper = self.visit(node.upper) if node.upper is not None else ""
+        if node.step:
+            return f"{lower}:{upper}:{self.visit(node.step)}"
+        return f"{lower}:{upper}"
+
 
 
 def convert_constant(value: Any) -> str:

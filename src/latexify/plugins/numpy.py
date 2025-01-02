@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
-from latexify.ast_utils import extract_function_name_or_none, extract_int_or_none
+from latexify.analyzers import extract_function_name_or_none, extract_int_or_none
 from latexify.codegen.plugin import Plugin
 
 if TYPE_CHECKING:
@@ -43,6 +43,11 @@ class NumpyPlugin(Plugin):
             return out
 
         return self.generic_visit(node)
+
+    def visit_Attribute(self, node):
+        if isinstance(node.value, ast.Name) and node.attr == "T":
+            return self._make_transpose(node.value.id)
+        raise NotImplementedError
 
     def _generate_matrix(self, node: ast.Call) -> str | None:
         """Generates matrix expression.
@@ -98,19 +103,13 @@ class NumpyPlugin(Plugin):
         assert name == "zeros", name
 
         if len(node.args) != 1:
-            return None
+            raise NotImplementedError
 
         # All args to np.zeros should be numeric.
-        if isinstance(node.args[0], ast.Tuple):
-            dims = [extract_int_or_none(x) for x in node.args[0].elts]
-            if any(x is None for x in dims):
-                return None
-            if not dims:
-                return "0"
-            if len(dims) == 1:
-                dims = [1, dims[0]]
-
-            dims_latex = r" \times ".join(str(x) for x in dims)
+        if isinstance(shape := node.args[0], ast.Tuple):
+            if not shape.elts:
+                raise NotImplementedError("np.zeros with empty shape not supported")
+            dims_latex = self.visit_and_join(shape.elts, r" \times ")
         else:
             dim = extract_int_or_none(node.args[0])
             if not isinstance(dim, int):
@@ -156,9 +155,12 @@ class NumpyPlugin(Plugin):
 
         func_arg = node.args[0]
         if isinstance(func_arg, ast.Name):
-            return rf"\mathbf{{{func_arg.id}}}^\intercal"
+            return self._make_transpose(func_arg.id)
         else:
             return None
+
+    def _make_transpose(self, name: str):
+        return rf"{name}^\top"
 
     def _generate_determinant(self, node: ast.Call) -> str | None:
         """Generates LaTeX for numpy.linalg.det.
@@ -252,11 +254,11 @@ class NumpyPlugin(Plugin):
             return None
 
         func_arg = node.args[0]
-        if isinstance(func_arg, ast.Name):
-            return rf"\mathbf{{{func_arg.id}}}^{{-1}}"
-        elif isinstance(func_arg, ast.List):
+
+        if isinstance(func_arg, ast.List):
             return rf"{self._generate_matrix(node)}^{{-1}}"
-        return None
+
+        return rf"\mathbf{{{self.visit(func_arg)}}}^{{-1}}"
 
     def _generate_pinv(self, node: ast.Call) -> str | None:
         """Generates LaTeX for numpy.linalg.pinv.

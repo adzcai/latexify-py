@@ -7,16 +7,23 @@ if TYPE_CHECKING:
 
 
 class LatexifyWrapper:
-    """Object with LaTeX representation."""
+    """Object with LaTeX representation.
+
+    s is the string version
+    """
 
     _fn: Callable[..., Any]
     _str: str
     _latex: str
+    _latex_template: str
 
-    def __init__(self, fn: Callable[..., Any], s: str, latex: str) -> None:
+    def __init__(
+        self, fn: Callable[..., Any], s: str, latex: str, latex_template: str
+    ) -> None:
         self._fn = fn
         self._str = s
         self._latex = latex
+        self._latex_template = latex_template
 
     @property
     def __doc__(self) -> str | None:
@@ -40,9 +47,16 @@ class LatexifyWrapper:
     def __str__(self) -> str:
         return self._str
 
+    def _repr_html_(self) -> str:
+        """IPython hook to display LaTeX visualization.
+
+        See https://ipython.readthedocs.io/en/stable/config/integrating.html
+        """
+        return None  # self._latex
+
     def _repr_latex_(self) -> str:
         """IPython hook to display LaTeX visualization.
 
         See https://ipython.readthedocs.io/en/stable/config/integrating.html
         """
-        return self._latex
+        return self._latex_template.format(self._latex)

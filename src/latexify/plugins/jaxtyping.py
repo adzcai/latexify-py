@@ -4,6 +4,19 @@ from latexify.codegen.plugin import Plugin
 
 
 class JaxTypingPlugin(Plugin):
+    def visit_Name(self, node):
+        if node.id == "float":
+            return r"\mathbb{R}"
+        if node.id in [
+            "int",
+            "Int",
+            "Integer",
+        ]:
+            return r"\mathbb{Z}"
+        if node.id == "UInt":
+            return r"\mathbb{N}"
+        raise NotImplementedError
+
     def visit_Subscript(self, node: ast.Subscript):
         if (
             isinstance(node.value, ast.Name)
